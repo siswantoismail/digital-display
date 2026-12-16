@@ -3,11 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { ImageDisplay, ImageItem } from "./components/ImageDisplay.tsx";
 import { VideoDisplay, VideoItem } from "./components/VideoDisplay.tsx";
 import { Footer, UrgentMessage } from "./components/Footer.tsx";
 import { DisplayHeader } from "./components/DisplayHeader.tsx";
+import {
+  MediaManagerModal,
+  DbMediaItem,
+} from "./components/MediaManagerModal.tsx";
 import { DisplaySetting } from "./types/index.ts";
 import {
   ChevronLeft,
@@ -978,8 +982,8 @@ const DEFAULT_URGENT_MESSAGES: UrgentMessage[] = [
   },
 ];
 
-// Daftar audio yang diputar secara bergantian
-const daftarAudio = ["/audio/audio2.mpeg"];
+// Audio bawaan (public/audio/). Audio tambahan diunggah lewat klik logo KGTK dan disimpan di folder uploads/.
+const DEFAULT_AUDIOS = ["/audio/audio2.mpeg"];
 
 type PlaylistItem =
   | { type: "video"; data: VideoItem }
@@ -991,9 +995,70 @@ export default function App() {
 
   // Menyimpan posisi audio yang sedang diputar
   const audioIndexRef = useRef(0);
+  const audioListRef = useRef<string[]>(DEFAULT_AUDIOS);
+
+  // Media tambahan dari folder uploads/ (project) + berkas bawaan yang disembunyikan
+  const [dbMedia, setDbMedia] = useState<DbMediaItem[]>([]);
+  const [hiddenDefaults, setHiddenDefaults] = useState<string[]>([]);
+  const [isMediaModalOpen, setIsMediaModalOpen] = useState(false);
+
+  const loadMedia = useCallback(async () => {
+    try {
+      const [mediaRes, hiddenRes] = await Promise.all([
+        fetch("/api/media"),
+        fetch("/api/media/hidden"),
+      ]);
+      if (mediaRes.ok) setDbMedia(await mediaRes.json());
+      if (hiddenRes.ok) setHiddenDefaults(await hiddenRes.json());
+    } catch (err) {
+      console.warn("Gagal memuat media tambahan:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMedia();
+  }, [loadMedia]);
+
+  // Muat pesan footer yang tersimpan (data/footer.json); bila belum ada, pakai nilai bawaan
+  useEffect(() => {
+    fetch("/api/media/footer")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data: any) => {
+        if (typeof data.runningText === "string" && data.runningText) {
+          setRunningText(data.runningText);
+        }
+        if (Array.isArray(data.urgentMessages)) {
+          setUrgentMessages(data.urgentMessages);
+        }
+      })
+      .catch((err) => console.warn("Gagal memuat pesan footer:", err));
+  }, []);
+
   // State data utama (diinisialisasi langsung dari data konstan dalam program)
   const [videos] = useState<VideoItem[]>(DEFAULT_VIDEOS);
-  const [images] = useState<ImageItem[]>(DEFAULT_IMAGES);
+  const images = useMemo<ImageItem[]>(
+    () => [
+      ...DEFAULT_IMAGES.filter((img) => !hiddenDefaults.includes(img.src)),
+      ...dbMedia
+        .filter((m) => m.kind === "image")
+        .map((m) => ({
+          id: `db-${m.id}`,
+          src: m.url,
+          title: m.filename,
+          duration: 12,
+        })),
+    ],
+    [dbMedia, hiddenDefaults],
+  );
+  const audioList = useMemo<string[]>(
+    () => [
+      ...DEFAULT_AUDIOS.filter((src) => !hiddenDefaults.includes(src)),
+      ...dbMedia
+        .filter((m) => m.kind === "audio")
+        .map((m) => m.url),
+    ],
+    [dbMedia, hiddenDefaults],
+  );
   const [runningText, setRunningText] = useState<string>(DEFAULT_RUNNING_TEXT);
   const [urgentMessages, setUrgentMessages] = useState<UrgentMessage[]>(
     DEFAULT_URGENT_MESSAGES,
@@ -1049,6 +1114,7 @@ export default function App() {
     if (
       isPaused ||
       isAdminModalOpen ||
+      isMediaModalOpen ||
       totalSlides <= 1 ||
       currentSlide?.type === "video"
     ) {
@@ -1077,6 +1143,7 @@ export default function App() {
   }, [
     isPaused,
     isAdminModalOpen,
+    isMediaModalOpen,
     totalSlides,
     currentSlide,
     settings.slide_interval_seconds,
@@ -1085,7 +1152,7 @@ export default function App() {
   // Navigasi keyboard (Panah Kiri/Kanan, Spasi pause)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isAdminModalOpen) return;
+      if (isAdminModalOpen || isMediaModalOpen) return;
       if (e.key === "ArrowRight") {
         setCurrentIndex((prev) => (prev + 1) % totalSlides);
         setSlideProgress(0);
@@ -1100,7 +1167,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isAdminModalOpen, totalSlides]);
+  }, [isAdminModalOpen, isMediaModalOpen, totalSlides]);
 
   const handleNextSlide = () => {
     setCurrentIndex((prev) => (prev + 1) % totalSlides);
@@ -1111,7 +1178,7 @@ export default function App() {
   const handleToggleBacksound = async () => {
     const audio = backsoundRef.current;
 
-    if (!audio) return;
+    if (!audio || !audio.getAttribute("src")) return;
 
     if (audio.paused) {
       try {
@@ -1161,6 +1228,8 @@ export default function App() {
     if (!audio) return;
 
     const putarAudioBerikutnya = () => {
+      const daftarAudio = audioListRef.current;
+      if (daftarAudio.length === 0) return;
       audioIndexRef.current = (audioIndexRef.current + 1) % daftarAudio.length;
 
       audio.src = daftarAudio[audioIndexRef.current];
@@ -1178,16 +1247,42 @@ export default function App() {
     };
   }, []);
 
+  // Sinkronkan pemutar backsound saat daftar audio berubah (tambah / hapus / sembunyikan)
+  useEffect(() => {
+    audioListRef.current = audioList;
+    const audio = backsoundRef.current;
+    if (!audio) return;
+
+    if (audioList.length === 0) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      return;
+    }
+
+    const current = audio.getAttribute("src");
+    if (current && audioList.includes(current)) {
+      audioIndexRef.current = audioList.indexOf(current);
+      return;
+    }
+
+    // Audio yang sedang dipakai sudah dihapus / belum ada -> pakai audio pertama
+    const wasPlaying = !audio.paused;
+    audioIndexRef.current = 0;
+    audio.src = audioList[0];
+    audio.load();
+    if (wasPlaying) {
+      audio.play().catch((error) => {
+        console.warn("Audio gagal diputar:", error);
+      });
+    }
+  }, [audioList]);
+
   return (
     <div className="relative w-screen h-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden font-sans select-none">
       {/* Pemutar musik latar */}
 
-      <audio
-        ref={backsoundRef}
-        src="/audio/audio2.mpeg"
-        loop={false}
-        preload="auto"
-      />
+      <audio ref={backsoundRef} loop={false} preload="auto" />
       {/* 1. HEADER (Identitas Kantor, Jam & Cuaca Gorontalo, Kontrol) */}
       <DisplayHeader
         settings={settings}
@@ -1195,6 +1290,7 @@ export default function App() {
           setEditRunningText(runningText);
           setIsAdminModalOpen(true);
         }}
+        onLogoClick={() => setIsMediaModalOpen(true)}
         audioMuted={audioMuted}
         onToggleMute={handleToggleBacksound}
         activeSlideIndex={currentIndex % (totalSlides || 1)}
@@ -1265,6 +1361,23 @@ export default function App() {
 
       {/* 3. FOOTER (Teks Berjalan & Pesan Merah di Bagian Bawah Layar) */}
       <Footer runningText={runningText} urgentMessages={urgentMessages} />
+
+      {/* Popup kelola foto & audio (dibuka dengan klik logo KGTK) */}
+      {isMediaModalOpen && (
+        <MediaManagerModal
+          defaultImages={DEFAULT_IMAGES.map((img) => img.src)}
+          defaultAudios={DEFAULT_AUDIOS}
+          hiddenDefaults={hiddenDefaults}
+          runningText={runningText}
+          urgentMessages={urgentMessages}
+          onFooterChange={(text, msgs) => {
+            setRunningText(text);
+            setUrgentMessages(msgs);
+          }}
+          onClose={() => setIsMediaModalOpen(false)}
+          onChanged={loadMedia}
+        />
+      )}
 
       {/* 4. MODAL PENGATURAN PESAN FOOTER (Kelola Langsung Tanpa MySQL) */}
       {isAdminModalOpen && (

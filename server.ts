@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { mediaRouter } from './server/media.ts';
 
 dotenv.config();
 
@@ -14,6 +15,9 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+
+// API media (foto & audio) yang disimpan di folder uploads/ dalam project
+app.use('/api/media', mediaRouter);
 
 // Layani berkas statis dari folder public/ (images, videos, dll)
 const publicDir = path.join(__dirname, 'public');
@@ -96,7 +100,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[KGTK Display Server] Berjalan pada port ${PORT} (Tanpa Database MySQL)`);
+    console.log(`[KGTK Display Server] Berjalan pada port ${PORT} (Media tersimpan di folder uploads/)`);
   });
 }
 
