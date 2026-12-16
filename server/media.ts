@@ -12,7 +12,7 @@ import { fileURLToPath } from "url";
  *   data/hidden-defaults.json <- daftar berkas bawaan (public/) yang disembunyikan
  *   data/footer.json          <- teks berjalan & pesan merah footer
  *
- *  GET    /api/media/config        -> info apakah PIN admin dibutuhkan
+ *  GET    /api/media/config        -> info apakah ADMIN_PIN sudah dikonfigurasi
  *  GET    /api/media               -> daftar media tambahan
  *  GET    /api/media/files/:kind/:name -> isi file (mendukung Range untuk audio)
  *  POST   /api/media?kind=         -> upload 1 file (body = isi file mentah)
@@ -23,8 +23,10 @@ import { fileURLToPath } from "url";
  *  POST   /api/media/hidden        -> sembunyikan berkas bawaan   {src}
  *  DELETE /api/media/hidden        -> tampilkan lagi berkas bawaan {src}
  *
- * PIN admin (opsional): isi ADMIN_PIN di .env. Bila diisi, semua perubahan
- * wajib mengirim header x-admin-pin yang cocok.
+ * PIN admin (WAJIB untuk mengubah apa pun): isi ADMIN_PIN di .env. Semua
+ * perubahan wajib mengirim header x-admin-pin yang cocok. Bila ADMIN_PIN
+ * kosong, semua perubahan ditolak. Membaca (GET) tetap terbuka karena layar
+ * display membutuhkannya.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,13 +74,39 @@ function safeEqual(a: string, b: string) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+// Pembatasan percobaan PIN salah: 5 kali gagal -> terkunci 5 menit (per alamat IP)
+const MAX_FAILS = 5;
+const LOCK_MS = 5 * 60 * 1000;
+const fails = new Map<string, { count: number; lockedUntil: number }>();
+
 function requirePin(req: Request, res: Response, next: NextFunction) {
   const pin = process.env.ADMIN_PIN;
-  if (!pin) return next();
+  if (!pin) {
+    return res.status(403).json({
+      error: "ADMIN_PIN belum diisi di file .env. Isi dulu lalu jalankan ulang server.",
+    });
+  }
+
+  const ip = req.ip || "unknown";
+  const rec = fails.get(ip);
+  if (rec && rec.lockedUntil > Date.now()) {
+    const mins = Math.ceil((rec.lockedUntil - Date.now()) / 60000);
+    return res.status(429).json({
+      error: `Terlalu banyak percobaan salah. Coba lagi dalam ${mins} menit.`,
+    });
+  }
+
   const sent = String(req.header("x-admin-pin") || "");
   if (!sent || !safeEqual(sent, pin)) {
-    return res.status(401).json({ error: "PIN admin salah atau belum diisi." });
+    const count = (rec && rec.lockedUntil <= Date.now() ? rec.count : rec?.count || 0) + 1;
+    fails.set(ip, {
+      count: count >= MAX_FAILS ? 0 : count,
+      lockedUntil: count >= MAX_FAILS ? Date.now() + LOCK_MS : 0,
+    });
+    return res.status(401).json({ error: "PIN salah." });
   }
+
+  fails.delete(ip);
   next();
 }
 
@@ -124,7 +152,7 @@ function isSafeName(name: string) {
 export const mediaRouter = express.Router();
 
 mediaRouter.get("/config", (_req, res) => {
-  res.json({ pinRequired: Boolean(process.env.ADMIN_PIN) });
+  res.json({ pinConfigured: Boolean(process.env.ADMIN_PIN) });
 });
 
 mediaRouter.get("/check-pin", requirePin, (_req, res) => {

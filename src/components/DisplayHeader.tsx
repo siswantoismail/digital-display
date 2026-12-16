@@ -15,7 +15,6 @@ import { DisplaySetting } from "../types/index.ts";
 interface DisplayHeaderProps {
   settings: DisplaySetting;
   onOpenAdmin: () => void;
-  onLogoClick?: () => void;
   audioMuted: boolean;
   onToggleMute: () => void;
   activeSlideIndex: number;
@@ -28,7 +27,6 @@ interface DisplayHeaderProps {
 export function DisplayHeader({
   settings,
   onOpenAdmin,
-  onLogoClick,
   audioMuted,
   onToggleMute,
   activeSlideIndex,
@@ -107,19 +105,11 @@ export function DisplayHeader({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
         {/* Brand & Logo Zone */}
         <div className="flex items-center min-w-0">
-          <button
-            type="button"
-            onClick={onLogoClick}
-            className="rounded-lg cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            title="Kelola Foto & Audio"
-            aria-label="Kelola Foto dan Audio"
-          >
-            <img
-              src="/images/logo-kgtk.png"
-              alt="Kementerian Pendidikan Dasar dan Menengah - KGTK Gorontalo"
-              className="h-12 sm:h-14 md:h-16 w-auto object-contain"
-            />
-          </button>
+          <img
+            src="/images/logo-kgtk.png"
+            alt="Kementerian Pendidikan Dasar dan Menengah - KGTK Gorontalo"
+            className="h-12 sm:h-14 md:h-16 w-auto object-contain"
+          />
         </div>
 
         {/* Right Zone: Gorontalo Live Clock & Weather & Controls */}

@@ -35,7 +35,8 @@ interface MediaManagerModalProps {
   runningText: string;
   urgentMessages: UrgentMessage[];
   onFooterChange: (runningText: string, urgentMessages: UrgentMessage[]) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  asPage?: boolean; // tampil sebagai halaman penuh (bukan popup)
   onChanged: () => void; // minta App memuat ulang daftar media
 }
 
@@ -65,6 +66,7 @@ export function MediaManagerModal({
   onFooterChange,
   onClose,
   onChanged,
+  asPage = false,
 }: MediaManagerModalProps) {
   const [tab, setTab] = useState<"image" | "audio" | "footer">("image");
   // Tab yang dipakai untuk bagian foto/audio (tab footer tidak memakainya)
@@ -80,7 +82,7 @@ export function MediaManagerModal({
   const fileRef = useRef<HTMLInputElement>(null);
 
   // PIN admin (hanya bila server mengaktifkan ADMIN_PIN)
-  const [pinRequired, setPinRequired] = useState<boolean | null>(null);
+  const [pinConfigured, setPinConfigured] = useState<boolean | null>(null);
   const [pin, setPin] = useState(() => sessionStorage.getItem(PIN_KEY) || "");
   const [pinInput, setPinInput] = useState("");
   const [unlocked, setUnlocked] = useState(false);
@@ -111,11 +113,8 @@ export function MediaManagerModal({
     (async () => {
       try {
         const cfg = await (await fetch("/api/media/config")).json();
-        setPinRequired(Boolean(cfg.pinRequired));
-        if (!cfg.pinRequired) {
-          setUnlocked(true);
-          return;
-        }
+        setPinConfigured(Boolean(cfg.pinConfigured));
+        if (!cfg.pinConfigured) return;
         if (pin) {
           const r = await fetch("/api/media/check-pin", {
             headers: { "x-admin-pin": pin },
@@ -124,8 +123,8 @@ export function MediaManagerModal({
           else sessionStorage.removeItem(PIN_KEY);
         }
       } catch {
-        setPinRequired(false);
-        setUnlocked(true);
+        setPinConfigured(null);
+        setError("Server tidak dapat dihubungi.");
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,12 +135,13 @@ export function MediaManagerModal({
   }, [unlocked, loadItems]);
 
   useEffect(() => {
+    if (asPage) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, asPage]);
 
   const submitPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,9 +153,17 @@ export function MediaManagerModal({
       sessionStorage.setItem(PIN_KEY, pinInput);
       setPin(pinInput);
       setUnlocked(true);
+      setPinInput("");
     } else {
-      setError("PIN salah.");
+      const data = await r.json().catch(() => ({}));
+      setError(data?.error || "PIN salah.");
     }
+  };
+
+  const logout = () => {
+    sessionStorage.removeItem(PIN_KEY);
+    setPin("");
+    setUnlocked(false);
   };
 
   const showNotice = (msg: string) => {
@@ -262,14 +270,20 @@ export function MediaManagerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md"
-      onClick={onClose}
+      className={
+        asPage
+          ? "min-h-screen flex items-start justify-center p-4 sm:p-8 bg-slate-950"
+          : "fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md"
+      }
+      onClick={asPage ? undefined : onClose}
     >
       <div
-        className="relative w-full max-w-3xl max-h-[92vh] flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl text-slate-100"
+        className={`relative w-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl text-slate-100 ${
+          asPage ? "max-w-4xl min-h-[80vh]" : "max-w-3xl max-h-[92vh]"
+        }`}
         onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
+        role={asPage ? undefined : "dialog"}
+        aria-modal={asPage ? undefined : true}
         aria-label="Kelola Foto dan Audio"
       >
         {/* Header */}
@@ -280,24 +294,60 @@ export function MediaManagerModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-white">
-                Kelola Foto & Audio
+                {asPage ? "Admin Digital Display KGTK" : "Kelola Foto & Audio"}
               </h3>
               <p className="text-xs text-slate-400">
-                Tambah atau hapus media yang tampil di layar.
+                Kelola foto, audio, dan pesan footer yang tampil di layar.
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-            aria-label="Tutup"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {asPage ? (
+            <div className="flex items-center gap-2">
+              {unlocked && (
+                <button
+                  onClick={logout}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Keluar
+                </button>
+              )}
+              <a
+                href="/"
+                className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold"
+              >
+                Lihat Layar
+              </a>
+            </div>
+          ) : (
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              aria-label="Tutup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {/* Layar PIN */}
-        {pinRequired && !unlocked ? (
+        {/* ADMIN_PIN belum dikonfigurasi */}
+        {pinConfigured === false ? (
+          <div className="p-8 text-center space-y-3">
+            <div className="inline-flex p-3 rounded-full bg-slate-800 text-amber-400">
+              <Lock className="w-6 h-6" />
+            </div>
+            <p className="text-sm text-slate-200 font-semibold">
+              Halaman admin belum diaktifkan.
+            </p>
+            <p className="text-xs text-slate-400 max-w-md mx-auto">
+              Tambahkan baris <code className="text-sky-300">ADMIN_PIN="pin-rahasia-anda"</code>{" "}
+              di file <code className="text-sky-300">.env</code>, lalu jalankan ulang server.
+            </p>
+          </div>
+        ) : pinConfigured === null && !unlocked ? (
+          <div className="p-8 text-center text-xs text-slate-400">
+            {error || "Memuat…"}
+          </div>
+        ) : !unlocked ? (
           <form onSubmit={submitPin} className="p-8 flex flex-col items-center gap-4">
             <div className="p-3 rounded-full bg-slate-800 text-sky-400">
               <Lock className="w-6 h-6" />
