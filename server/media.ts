@@ -74,13 +74,21 @@ function safeEqual(a: string, b: string) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+// Ambil ADMIN_PIN dari environment (spasi / tanda kutip di ujung diabaikan)
+export function getAdminPin() {
+  return (process.env.ADMIN_PIN || "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
+
 // Pembatasan percobaan PIN salah: 5 kali gagal -> terkunci 5 menit (per alamat IP)
 const MAX_FAILS = 5;
 const LOCK_MS = 5 * 60 * 1000;
 const fails = new Map<string, { count: number; lockedUntil: number }>();
 
 function requirePin(req: Request, res: Response, next: NextFunction) {
-  const pin = process.env.ADMIN_PIN;
+  const pin = getAdminPin();
   if (!pin) {
     return res.status(403).json({
       error: "ADMIN_PIN belum diisi di file .env. Isi dulu lalu jalankan ulang server.",
@@ -152,7 +160,7 @@ function isSafeName(name: string) {
 export const mediaRouter = express.Router();
 
 mediaRouter.get("/config", (_req, res) => {
-  res.json({ pinConfigured: Boolean(process.env.ADMIN_PIN) });
+  res.json({ pinConfigured: Boolean(getAdminPin()) });
 });
 
 mediaRouter.get("/check-pin", requirePin, (_req, res) => {

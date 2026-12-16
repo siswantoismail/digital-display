@@ -3,18 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, {
-  useState,
-  useEffect,
-  useRef,
-  useMemo,
-  useCallback,
-} from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { ImageDisplay, ImageItem } from "./components/ImageDisplay.tsx";
 import { VideoDisplay, VideoItem } from "./components/VideoDisplay.tsx";
 import { Footer, UrgentMessage } from "./components/Footer.tsx";
 import { DisplayHeader } from "./components/DisplayHeader.tsx";
-import type { DbMediaItem } from "./components/MediaManagerModal.tsx";
+import {
+  MediaManagerModal,
+  DbMediaItem,
+} from "./components/MediaManagerModal.tsx";
 import { DisplaySetting } from "./types/index.ts";
 import {
   ChevronLeft,
@@ -1002,6 +999,7 @@ export default function App() {
 
   // Media tambahan dari folder uploads/ (project) + berkas bawaan yang disembunyikan
   const [dbMedia, setDbMedia] = useState<DbMediaItem[]>([]);
+  const [isMediaModalOpen, setIsMediaModalOpen] = useState(false);
   const [hiddenDefaults, setHiddenDefaults] = useState<string[]>([]);
 
   const loadMedia = useCallback(async () => {
@@ -1058,7 +1056,7 @@ export default function App() {
     const timer = setInterval(() => {
       loadMedia();
       loadFooter();
-    }, 15_000);
+    }, 60_000);
     return () => clearInterval(timer);
   }, [loadMedia, loadFooter]);
 
@@ -1081,7 +1079,9 @@ export default function App() {
   const audioList = useMemo<string[]>(
     () => [
       ...DEFAULT_AUDIOS.filter((src) => !hiddenDefaults.includes(src)),
-      ...dbMedia.filter((m) => m.kind === "audio").map((m) => m.url),
+      ...dbMedia
+        .filter((m) => m.kind === "audio")
+        .map((m) => m.url),
     ],
     [dbMedia, hiddenDefaults],
   );
@@ -1140,6 +1140,7 @@ export default function App() {
     if (
       isPaused ||
       isAdminModalOpen ||
+      isMediaModalOpen ||
       totalSlides <= 1 ||
       currentSlide?.type === "video"
     ) {
@@ -1168,6 +1169,7 @@ export default function App() {
   }, [
     isPaused,
     isAdminModalOpen,
+    isMediaModalOpen,
     totalSlides,
     currentSlide,
     settings.slide_interval_seconds,
@@ -1176,7 +1178,7 @@ export default function App() {
   // Navigasi keyboard (Panah Kiri/Kanan, Spasi pause)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isAdminModalOpen) return;
+      if (isAdminModalOpen || isMediaModalOpen) return;
       if (e.key === "ArrowRight") {
         setCurrentIndex((prev) => (prev + 1) % totalSlides);
         setSlideProgress(0);
@@ -1191,7 +1193,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isAdminModalOpen, totalSlides]);
+  }, [isAdminModalOpen, isMediaModalOpen, totalSlides]);
 
   const handleNextSlide = () => {
     setCurrentIndex((prev) => (prev + 1) % totalSlides);
@@ -1314,6 +1316,7 @@ export default function App() {
           setEditRunningText(runningText);
           setIsAdminModalOpen(true);
         }}
+        onLogoClick={() => setIsMediaModalOpen(true)}
         audioMuted={audioMuted}
         onToggleMute={handleToggleBacksound}
         activeSlideIndex={currentIndex % (totalSlides || 1)}
@@ -1384,6 +1387,23 @@ export default function App() {
 
       {/* 3. FOOTER (Teks Berjalan & Pesan Merah di Bagian Bawah Layar) */}
       <Footer runningText={runningText} urgentMessages={urgentMessages} />
+
+      {/* Popup admin (klik logo KGTK) - wajib login PIN */}
+      {isMediaModalOpen && (
+        <MediaManagerModal
+          defaultImages={DEFAULT_IMAGES.map((img) => img.src)}
+          defaultAudios={DEFAULT_AUDIOS}
+          hiddenDefaults={hiddenDefaults}
+          runningText={runningText}
+          urgentMessages={urgentMessages}
+          onFooterChange={(text, msgs) => {
+            setRunningText(text);
+            setUrgentMessages(msgs);
+          }}
+          onClose={() => setIsMediaModalOpen(false)}
+          onChanged={loadMedia}
+        />
+      )}
 
       {/* 4. MODAL PENGATURAN PESAN FOOTER (Kelola Langsung Tanpa MySQL) */}
       {isAdminModalOpen && (

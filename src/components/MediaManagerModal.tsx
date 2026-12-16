@@ -112,7 +112,11 @@ export function MediaManagerModal({
   useEffect(() => {
     (async () => {
       try {
-        const cfg = await (await fetch("/api/media/config")).json();
+        const cfgRes = await fetch("/api/media/config");
+        const cfg = await cfgRes.json().catch(() => null);
+        if (!cfgRes.ok || !cfg || typeof cfg.pinConfigured !== "boolean") {
+          throw new Error("api-lama");
+        }
         setPinConfigured(Boolean(cfg.pinConfigured));
         if (!cfg.pinConfigured) return;
         if (pin) {
@@ -124,7 +128,9 @@ export function MediaManagerModal({
         }
       } catch {
         setPinConfigured(null);
-        setError("Server tidak dapat dihubungi.");
+        setError(
+          "Server belum menjalankan versi terbaru (API admin tidak ditemukan). Hentikan server lalu jalankan ulang; bila memakai mode production, jalankan juga: npm run build",
+        );
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

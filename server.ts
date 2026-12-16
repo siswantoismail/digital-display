@@ -3,12 +3,13 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { mediaRouter } from './server/media.ts';
-
-dotenv.config();
+import { mediaRouter, getAdminPin } from './server/media.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Baca .env yang berada di folder yang sama dengan server.ts (tidak bergantung pada folder tempat server dijalankan)
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
@@ -101,6 +102,11 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[KGTK Display Server] Berjalan pada port ${PORT} (Media tersimpan di folder uploads/)`);
+    console.log(
+      getAdminPin()
+        ? '[KGTK Display Server] Halaman admin: AKTIF  ->  http://localhost:' + PORT + '/admin'
+        : '[KGTK Display Server] Halaman admin: NONAKTIF (ADMIN_PIN di .env belum terbaca/kosong)',
+    );
   });
 }
 
