@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+} from "react";
 import { ImageDisplay, ImageItem } from "./components/ImageDisplay.tsx";
 import { VideoDisplay, VideoItem } from "./components/VideoDisplay.tsx";
 import { Footer, UrgentMessage } from "./components/Footer.tsx";
@@ -952,7 +958,7 @@ export const DEFAULT_IMAGES: ImageItem[] = [
   },
   {
     id: "img-86",
-    src: "/images/a7.jpeg",
+    src: "/images/a77.jpeg",
     title: "Gambar Transformasi Pendidikan Gorontalo 3",
     duration: 12,
   },
@@ -1079,9 +1085,7 @@ export default function App() {
   const audioList = useMemo<string[]>(
     () => [
       ...DEFAULT_AUDIOS.filter((src) => !hiddenDefaults.includes(src)),
-      ...dbMedia
-        .filter((m) => m.kind === "audio")
-        .map((m) => m.url),
+      ...dbMedia.filter((m) => m.kind === "audio").map((m) => m.url),
     ],
     [dbMedia, hiddenDefaults],
   );
